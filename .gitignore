@@ -1,0 +1,31 @@
+# Virtual environment
+.venv/
+venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Environment variables
+.env
+
+# Tool caches
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/
+
+# Django
+db.sqlite3
+staticfiles/
+
+# Playwright artifacts
+test-results/
+playwright-report/
+
+# IDE
+.vscode/
+.idea/
+
+# Logs
+*.log
+
