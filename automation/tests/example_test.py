@@ -1,13 +1,119 @@
-from playwright.async_api import Error as PlaywrightError
+import random
 
+from playwright.async_api import Error as PlaywrightError
+from playwright.async_api import expect
+
+from automation.pages.home_page import HomePage
 from automation.services.browser import browser_page
 from automation.services.validators import (
     CriticalCheckFailed,
     Validator,
 )
 
+LOCATION_KEYWORDS: tuple[str, ...] = (
+    "Rangamati",
+    "Dhaka",
+    "London",
+    "Paris",
+    "Dubai",
+    "Bangkok",
+    "Singapore",
+    "Tokyo",
+    "Sydney",
+    "Toronto",
+)
+
 SITE_NAME = "simplytravelguide.org"
 BASE_URL = "https://simplytravelguide.org/"
+
+
+async def validate_location(
+    home: HomePage,
+    validator: Validator,
+) -> str:
+    """Validate autocomplete suggestions and randomized location selection.
+
+    Randomly selects a search keyword, retrieves available location
+    suggestions, and selects one suggestion. The selected suggestion's
+    text is compared with the actual location input value.
+
+    Each validation result is immediately persisted to the database.
+
+    Args:
+        home: Home page object used for browser interactions.
+        validator: Validator used to record assertion results.
+
+    Returns:
+        The successfully selected location name.
+
+    Raises:
+        CriticalCheckFailed: If location suggestions are unavailable
+            or the selected location does not match the expected value.
+    """
+    keyword = random.choice(LOCATION_KEYWORDS)
+
+    # Search and retrieve available location suggestions.
+    suggestion_result: int | str
+
+    try:
+        await home.search_location(keyword)
+        suggestions = await home.get_location_suggestions()
+        suggestion_result = len(suggestions)
+
+    except PlaywrightError as error:
+        suggestions = []
+        suggestion_result = str(error)
+
+    # Assertion 1: Suggestion availability.
+    await validator.check(
+        name=f"Location suggestions for '{keyword}'",
+        url=home.page.url,
+        passed=bool(suggestions),
+        expected="At least one visible location suggestion",
+        actual=suggestion_result,
+        critical=True,
+    )
+
+    # Randomly select one available location.
+    selected_suggestion = random.choice(suggestions)
+
+    expected_location = ""
+    actual_location = ""
+    selection_error: str | None = None
+
+    try:
+        # Capture the suggestion text before clicking.
+        expected_location = (await selected_suggestion.inner_text()).strip()
+
+        await selected_suggestion.click()
+
+        # Wait for the location input to update.
+        try:
+            await expect(home.location_input).to_have_value(expected_location)
+        except AssertionError:
+            # Retrieve the actual value for failure reporting.
+            pass
+
+        actual_location = await home.get_selected_location()
+
+    except PlaywrightError as error:
+        selection_error = str(error)
+
+    # Assertion 2: Selected location accuracy.
+    await validator.check(
+        name=f"Location selection for '{keyword}'",
+        url=home.page.url,
+        passed=(
+            selection_error is None
+            and bool(expected_location)
+            and expected_location == actual_location
+        ),
+        expected=expected_location or "Non-empty location suggestion",
+        actual=(selection_error if selection_error is not None else actual_location),
+        critical=True,
+    )
+
+    return actual_location
 
 
 async def run() -> bool:
@@ -18,7 +124,7 @@ async def run() -> bool:
         async with browser_page() as page:
             response = await page.goto(
                 BASE_URL,
-                wait_until="domcontentloaded",
+                wait_until="load",
             )
 
             current_url = page.url
@@ -42,6 +148,15 @@ async def run() -> bool:
                 expected="Non-empty page title",
                 actual=title,
             )
+
+            home = HomePage(page)
+
+            selected_location = await validate_location(
+                home=home,
+                validator=validator,
+            )
+
+            print(f"Selected location: {selected_location}")
 
     except CriticalCheckFailed:
         return False
