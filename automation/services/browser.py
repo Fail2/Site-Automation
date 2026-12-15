@@ -19,7 +19,7 @@ async def browser_page(
 
             try:
                 page = await context.new_page()
-                page.set_default_timeout(15_000)
+                page.set_default_timeout(30_000)
 
                 yield page
 

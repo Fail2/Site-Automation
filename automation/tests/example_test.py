@@ -1,4 +1,5 @@
 import random
+from datetime import date, timedelta
 
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import expect
@@ -116,6 +117,65 @@ async def validate_location(
     return actual_location
 
 
+async def validate_dates(
+    home: HomePage,
+    validator: Validator,
+) -> tuple[date, date]:
+    """Select and validate three consecutive calendar days."""
+
+    check_in = date.today() + timedelta(days=random.randint(1, 10))
+    check_out = check_in + timedelta(days=2)
+
+    expected_check_in = check_in.strftime("%b %d")
+    expected_check_out = check_out.strftime("%b %d")
+
+    try:
+        await home.open_calendar()
+
+        await validator.check(
+            name="Datepicker visibility",
+            url=home.page.url,
+            passed=True,
+            expected="Visible",
+            actual="Visible",
+            critical=True,
+        )
+
+        await home.select_dates(check_in, check_out)
+        await home.confirm_dates()
+
+        actual_check_in, actual_check_out = await home.get_selected_dates()
+
+    except (PlaywrightError, ValueError) as error:
+        await validator.check(
+            name="Date selection",
+            url=home.page.url,
+            passed=False,
+            expected=f"{expected_check_in} - {expected_check_out}",
+            actual=str(error),
+            critical=True,
+        )
+
+    await validator.check(
+        name="Verify check-in date",
+        url=home.page.url,
+        passed=actual_check_in == expected_check_in,
+        expected=expected_check_in,
+        actual=actual_check_in,
+        critical=True,
+    )
+
+    await validator.check(
+        name="Verify check-out date",
+        url=home.page.url,
+        passed=actual_check_out == expected_check_out,
+        expected=expected_check_out,
+        actual=actual_check_out,
+        critical=True,
+    )
+
+    return check_in, check_out
+
 async def run() -> bool:
     validator = Validator(site_name=SITE_NAME)
     current_url = BASE_URL
@@ -157,6 +217,12 @@ async def run() -> bool:
             )
 
             print(f"Selected location: {selected_location}")
+
+            selected_location = await validate_location(home, validator)
+
+            check_in, check_out = await validate_dates(home, validator)
+
+            print("Check in", check_in, "Check out", check_out)
 
     except CriticalCheckFailed:
         return False
