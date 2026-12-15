@@ -1,4 +1,6 @@
-from datetime import date
+
+import re
+from datetime import date, datetime
 
 from playwright.async_api import Locator, Page
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
@@ -18,8 +20,24 @@ class HomePage:
 
         self.datepicker = page.locator("#datepicker-js-date-picker")
 
+        self.available_dates = self.datepicker.locator(
+            'td[daytype="visibleMonth"][aria-disabled="false"]:visible'
+        )
+
+        self.visible_dates = self.datepicker.locator(
+            'td[daytype="visibleMonth"][aria-label]:visible'
+        )
+
+        self.next_month_button = self.datepicker.get_by_role(
+            "button",
+            name="Move forward to switch to the next month",
+            exact=True,
+        )
+
         self.confirm_date_button = self.datepicker.get_by_role(
-            "button", name="Submit the form", exact=True
+            "button",
+            name="Submit the form",
+            exact=True,
         )
 
         self.guest_input = page.locator("#guestInput")
@@ -31,6 +49,7 @@ class HomePage:
         self.save_guest_button = self.guest_container.locator(".guests-save-btn")
 
     async def search_location(self, keyword: str) -> None:
+        await self.page.wait_for_timeout(1000)
         await self.location_input.click()
         await self.location_input.fill(keyword)
 
@@ -45,20 +64,59 @@ class HomePage:
     async def get_selected_location(self) -> str:
         return (await self.location_input.input_value()).strip()
 
+    async def click_location_suggestion(self, text: str) -> None:
+        """Click the visible geographical suggestion by exact text, not list index."""
+        await self.location_suggestions.and_(
+            self.page.get_by_text(text, exact=True)
+        ).click()
+
     async def open_calendar(self) -> None:
-        """Open the calendar and wait for it to become visible."""
+        """Open the datepicker and wait until it becomes visible."""
 
         await self.date_input.click()
         await self.datepicker.wait_for(state="visible")
 
-    async def select_dates(self, check_in: date, check_out: date) -> None:
-        """Select check-in and check-out dates using accessible labels."""
 
-        await self.datepicker.get_by_role(
-            "button",
-            name=f"Choose {check_in:%b %d, %Y} as your check-in date",
-            exact=True,
-        ).click()
+    async def get_available_dates(self) -> list[Locator]:
+        """Return all visible and selectable calendar dates."""
+
+        try:
+            await self.available_dates.first.wait_for(state="visible")
+        except PlaywrightTimeoutError:
+            return []
+
+        return await self.available_dates.all()
+
+
+    async def get_date_value(self, element: Locator) -> date:
+        """Extract the full date from a calendar element's aria-label."""
+
+        label = await element.get_attribute("aria-label")
+
+        match = re.search(r"[A-Za-z]{3} \d{2}, \d{4}", label or "")
+
+        if not match:
+            raise ValueError(f"Invalid calendar date label: {label}")
+
+        return datetime.strptime(match.group(), "%b %d, %Y").date()
+
+
+    async def select_dates(
+        self,
+        check_in_element: Locator,
+        check_out: date,
+    ) -> None:
+        """Select the range, briefly displaying check-in before choosing check-out."""
+
+        last_displayed_date = await self.get_date_value(
+            self.visible_dates.last
+        )
+
+        await check_in_element.click()
+        await self.page.wait_for_timeout(1000)
+
+        if check_out > last_displayed_date:
+            await self.next_month_button.click()
 
         await self.datepicker.get_by_role(
             "button",
@@ -66,17 +124,23 @@ class HomePage:
             exact=True,
         ).click()
 
+
     async def confirm_dates(self) -> None:
-        """Confirm the selected dates."""
+        """Confirm the selected date range."""
 
         await self.confirm_date_button.click()
+        await self.datepicker.wait_for(state="hidden")
+
 
     async def get_selected_dates(self) -> tuple[str, str]:
-        """Extract check-in and check-out from the date input value."""
+        """Extract confirmed check-in and check-out from the date input."""
 
         date_range = await self.date_input.input_value()
 
-        check_in, check_out = date_range.split(" - ")
+        parts = date_range.split(" - ")
+        if len(parts) != 2 or not all(part.strip() for part in parts):
+            raise ValueError(f"Invalid confirmed date range: {date_range!r}")
+        check_in, check_out = parts
 
         return check_in.strip(), check_out.strip()
 

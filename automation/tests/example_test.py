@@ -86,7 +86,7 @@ async def validate_location(
         # Capture the suggestion text before clicking.
         expected_location = (await selected_suggestion.inner_text()).strip()
 
-        await selected_suggestion.click()
+        await home.click_location_suggestion(expected_location)
 
         # Wait for the location input to update.
         try:
@@ -115,66 +115,6 @@ async def validate_location(
     )
 
     return actual_location
-
-
-async def validate_dates(
-    home: HomePage,
-    validator: Validator,
-) -> tuple[date, date]:
-    """Select and validate three consecutive calendar days."""
-
-    check_in = date.today() + timedelta(days=random.randint(1, 10))
-    check_out = check_in + timedelta(days=2)
-
-    expected_check_in = check_in.strftime("%b %d")
-    expected_check_out = check_out.strftime("%b %d")
-
-    try:
-        await home.open_calendar()
-
-        await validator.check(
-            name="Datepicker visibility",
-            url=home.page.url,
-            passed=True,
-            expected="Visible",
-            actual="Visible",
-            critical=True,
-        )
-
-        await home.select_dates(check_in, check_out)
-        await home.confirm_dates()
-
-        actual_check_in, actual_check_out = await home.get_selected_dates()
-
-    except (PlaywrightError, ValueError) as error:
-        await validator.check(
-            name="Date selection",
-            url=home.page.url,
-            passed=False,
-            expected=f"{expected_check_in} - {expected_check_out}",
-            actual=str(error),
-            critical=True,
-        )
-
-    await validator.check(
-        name="Verify check-in date",
-        url=home.page.url,
-        passed=actual_check_in == expected_check_in,
-        expected=expected_check_in,
-        actual=actual_check_in,
-        critical=True,
-    )
-
-    await validator.check(
-        name="Verify check-out date",
-        url=home.page.url,
-        passed=actual_check_out == expected_check_out,
-        expected=expected_check_out,
-        actual=actual_check_out,
-        critical=True,
-    )
-
-    return check_in, check_out
 
 
 async def run() -> bool:
@@ -243,6 +183,83 @@ async def run() -> bool:
         return False
 
     return not validator.has_failures
+
+async def validate_dates(
+    home: HomePage,
+    validator: Validator,
+) -> tuple[date, date]:
+    """Record calendar checks and stop on a failed interaction or date mismatch."""
+    calendar_error = None
+    try:
+        await home.open_calendar()
+    except PlaywrightError as error:
+        calendar_error = str(error)
+
+    await validator.check(
+        name="Datepicker visibility",
+        url=home.page.url,
+        passed=calendar_error is None,
+        expected="Visible",
+        actual="Visible" if calendar_error is None else calendar_error,
+        critical=True,
+    )
+
+    try:
+        available_dates = await home.get_available_dates()
+        availability = str(len(available_dates))
+    except PlaywrightError as error:
+        available_dates = []
+        availability = str(error)
+
+    await validator.check(
+        name="Available calendar dates",
+        url=home.page.url,
+        passed=bool(available_dates),
+        expected="At least one selectable date",
+        actual=availability,
+        critical=True,
+    )
+
+    check_in_element = random.choice(available_dates)
+    step = "Read check-in date"
+    expected = "A full date on the chosen calendar cell"
+    try:
+        check_in = await home.get_date_value(check_in_element)
+        check_out = check_in + timedelta(days=2)
+        expected = f"{check_in.isoformat()} to {check_out.isoformat()}"
+        step = "Select date range"
+        await home.select_dates(check_in_element, check_out)
+        step = "Confirm date range"
+        await home.confirm_dates()
+        step = "Read confirmed date range"
+        actual_check_in, actual_check_out = await home.get_selected_dates()
+    except (PlaywrightError, ValueError) as error:
+        await validator.check(
+            name=step,
+            url=home.page.url,
+            passed=False,
+            expected=expected,
+            actual=str(error),
+            critical=True,
+        )
+
+    await validator.check(
+        name="Verify check-in date",
+        url=home.page.url,
+        passed=actual_check_in == check_in.strftime("%b %d"),
+        expected=check_in.strftime("%b %d"),
+        actual=actual_check_in,
+        critical=True,
+    )
+    await validator.check(
+        name="Verify check-out date",
+        url=home.page.url,
+        passed=actual_check_out == check_out.strftime("%b %d"),
+        expected=check_out.strftime("%b %d"),
+        actual=actual_check_out,
+        critical=True,
+    )
+    return check_in, check_out
 
 
 async def validate_guests(
