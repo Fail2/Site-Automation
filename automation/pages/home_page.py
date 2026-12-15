@@ -48,6 +48,8 @@ class HomePage:
 
         self.save_guest_button = self.guest_container.locator(".guests-save-btn")
 
+        self.search_button = page.get_by_role("button", name="Search", exact=True)
+
     async def search_location(self, keyword: str) -> None:
         await self.page.wait_for_timeout(1000)
         await self.location_input.click()
@@ -165,3 +167,8 @@ class HomePage:
         guest_value = await self.guest_input.input_value()
 
         return int(guest_value.split()[0])
+
+    async def click_search(self) -> None:
+        """Submit the property search."""
+
+        await self.search_button.click()

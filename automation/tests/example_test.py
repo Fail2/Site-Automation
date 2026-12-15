@@ -5,6 +5,8 @@ from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import expect
 
 from automation.pages.home_page import HomePage
+from automation.pages.refine_page import RefinePage
+from automation.schemas import SearchData
 from automation.services.browser import browser_page
 from automation.services.validators import (
     CriticalCheckFailed,
@@ -118,6 +120,7 @@ async def validate_location(
 
 
 async def run() -> bool:
+    """Run the search journey and return whether all recorded checks passed."""
     validator = Validator(site_name=SITE_NAME)
     current_url = BASE_URL
 
@@ -152,22 +155,43 @@ async def run() -> bool:
 
             home = HomePage(page)
 
-            selected_location = await validate_location(
-                home=home,
-                validator=validator,
-            )
-
-            print(f"Selected location: {selected_location}")
-
+            # Validate homepage selections.
             selected_location = await validate_location(home, validator)
 
             check_in, check_out = await validate_dates(home, validator)
 
-            print("Check in", check_in, "Check out", check_out)
-
             guest_count = await validate_guests(home, validator)
 
-            print("guest_count", guest_count)
+            # Preserve search criteria before navigation.
+            search_data = SearchData(
+                location=selected_location,
+                check_in=check_in,
+                check_out=check_out,
+                guests=guest_count,
+            )
+
+            # Submit the search.
+            await home.click_search()
+
+            # Pass the existing browser tab to RefinePage.
+            refine = RefinePage(page)
+
+            # Validate the refine page.
+            await validate_url_parameters(refine, search_data, validator)
+            await validate_refine_page(refine, validator)
+
+            await validate_refine_filters(refine, search_data, validator)
+
+            # Record the successful checkpoint.
+            if not validator.has_failures:
+                await validator.check(
+                    name="Well Done",
+                    url=refine.page.url,
+                    passed=True,
+                    expected="All search validations passed",
+                    actual="All search validations passed",
+                    critical=False,
+                )
 
     except CriticalCheckFailed:
         return False
@@ -323,3 +347,122 @@ async def validate_guests(
         )
 
     return expected_guests
+
+
+async def validate_refine_page(
+    refine: RefinePage,
+    validator: Validator,
+) -> None:
+    """Record the observed layout and stop if it is not Refine."""
+    try:
+        layout = await refine.get_page_layout()
+    except PlaywrightError as error:
+        layout = str(error)
+
+    await validator.check(
+        name="Refine page layout",
+        url=refine.page.url,
+        passed=layout == "Refine",
+        expected="Refine",
+        actual=layout,
+        critical=True,
+    )
+
+
+async def validate_url_parameters(
+    refine: RefinePage,
+    search_data: SearchData,
+    validator: Validator,
+) -> None:
+    """Validate URL parameters against the original search criteria."""
+
+    refine_url = f"{BASE_URL}refine"
+    try:
+        await refine.wait_for_refine_page(refine_url)
+        landed = True
+        observed = refine.page.url
+    except PlaywrightError as error:
+        landed = False
+        observed = f"{refine.page.url}: {error}"
+
+    await validator.check(
+        name="Refine landing URL",
+        url=refine.page.url,
+        passed=landed,
+        expected=refine_url,
+        actual=observed,
+        critical=True,
+    )
+    parameters = refine.get_url_parameters()
+
+    expected_parameters = {
+        "search": search_data.location,
+        "dateStart": search_data.check_in.isoformat(),
+        "dateEnd": search_data.check_out.isoformat(),
+        "pax": str(search_data.guests),
+    }
+
+    for key, expected_value in expected_parameters.items():
+        actual_value = parameters.get(key, "")
+
+        await validator.check(
+            name=f"Verify URL parameter: {key}",
+            url=refine.page.url,
+            passed=actual_value == expected_value,
+            expected=expected_value,
+            actual=actual_value,
+            critical=True,
+        )
+
+async def validate_refine_filters(
+    refine: RefinePage,
+    search_data: SearchData,
+    validator: Validator,
+) -> None:
+    """Check visible dates, guest count and heading in order, stopping on failure."""
+
+    # Validate check-in and check-out dates.
+    expected_check_in = search_data.check_in.strftime("%b %d")
+    expected_check_out = search_data.check_out.strftime("%b %d")
+
+    try:
+        actual_check_in, actual_check_out = await refine.get_selected_dates()
+
+    except (PlaywrightError, ValueError) as error:
+        actual_check_in = str(error)
+        actual_check_out = str(error)
+
+    await validator.check(
+        name="Verify displayed check-in date",
+        url=refine.page.url,
+        passed=actual_check_in == expected_check_in,
+        expected=expected_check_in,
+        actual=actual_check_in,
+        critical=True,
+    )
+
+    await validator.check(
+        name="Verify displayed check-out date",
+        url=refine.page.url,
+        passed=actual_check_out == expected_check_out,
+        expected=expected_check_out,
+        actual=actual_check_out,
+        critical=True,
+    )
+
+    # Validate guest count.
+    try:
+        actual_guests = str(await refine.get_guest_count())
+
+    except (PlaywrightError, ValueError, IndexError) as error:
+        actual_guests = str(error)
+
+    await validator.check(
+        name="Verify displayed guest count",
+        url=refine.page.url,
+        passed=actual_guests == str(search_data.guests),
+        expected=str(search_data.guests),
+        actual=actual_guests,
+        critical=True,
+    )
+
