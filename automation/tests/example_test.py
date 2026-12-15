@@ -176,6 +176,7 @@ async def validate_dates(
 
     return check_in, check_out
 
+
 async def run() -> bool:
     validator = Validator(site_name=SITE_NAME)
     current_url = BASE_URL
@@ -224,6 +225,10 @@ async def run() -> bool:
 
             print("Check in", check_in, "Check out", check_out)
 
+            guest_count = await validate_guests(home, validator)
+
+            print("guest_count", guest_count)
+
     except CriticalCheckFailed:
         return False
 
@@ -238,3 +243,66 @@ async def run() -> bool:
         return False
 
     return not validator.has_failures
+
+
+async def validate_guests(
+    home: HomePage,
+    validator: Validator,
+) -> int:
+    """Select a random guest count and validate the saved value."""
+
+    default_guests = 2
+    tap_count = random.randint(1, 10)
+    expected_guests = default_guests + tap_count
+
+    try:
+        # Open the guest selector.
+        await home.open_guest_selector()
+
+        await validator.check(
+            name="Guest selector visibility",
+            url=home.page.url,
+            passed=True,
+            expected="Visible",
+            actual="Visible",
+            critical=True,
+        )
+
+        # Verify the default guest count.
+        initial_guests = await home.get_guest_count()
+
+        await validator.check(
+            name="Default guest count",
+            url=home.page.url,
+            passed=initial_guests == default_guests,
+            expected=str(default_guests),
+            actual=str(initial_guests),
+            critical=True,
+        )
+
+        # Increase the guest count and save.
+        await home.select_guests(tap_count)
+
+        # Retrieve the saved guest count.
+        actual_guests = await home.get_guest_count()
+
+        await validator.check(
+            name="Selected guest count",
+            url=home.page.url,
+            passed=actual_guests == expected_guests,
+            expected=str(expected_guests),
+            actual=str(actual_guests),
+            critical=True,
+        )
+
+    except (PlaywrightError, ValueError, IndexError) as error:
+        await validator.check(
+            name="Guest selection",
+            url=home.page.url,
+            passed=False,
+            expected=str(expected_guests),
+            actual=str(error),
+            critical=True,
+        )
+
+    return expected_guests

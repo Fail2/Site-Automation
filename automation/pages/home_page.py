@@ -1,4 +1,5 @@
 from datetime import date
+
 from playwright.async_api import Locator, Page
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
@@ -21,6 +22,14 @@ class HomePage:
             "button", name="Submit the form", exact=True
         )
 
+        self.guest_input = page.locator("#guestInput")
+
+        self.guest_container = page.locator(".auto-guest-content.active")
+
+        self.increase_guest_button = self.guest_container.locator(".increase-btn")
+
+        self.save_guest_button = self.guest_container.locator(".guests-save-btn")
+
     async def search_location(self, keyword: str) -> None:
         await self.location_input.click()
         await self.location_input.fill(keyword)
@@ -42,7 +51,6 @@ class HomePage:
         await self.date_input.click()
         await self.datepicker.wait_for(state="visible")
 
-
     async def select_dates(self, check_in: date, check_out: date) -> None:
         """Select check-in and check-out dates using accessible labels."""
 
@@ -58,12 +66,10 @@ class HomePage:
             exact=True,
         ).click()
 
-
     async def confirm_dates(self) -> None:
         """Confirm the selected dates."""
 
         await self.confirm_date_button.click()
-
 
     async def get_selected_dates(self) -> tuple[str, str]:
         """Extract check-in and check-out from the date input value."""
@@ -73,3 +79,25 @@ class HomePage:
         check_in, check_out = date_range.split(" - ")
 
         return check_in.strip(), check_out.strip()
+
+    async def open_guest_selector(self) -> None:
+        """Open the guest selector and wait until it becomes visible."""
+
+        await self.guest_input.click()
+        await self.guest_container.wait_for(state="visible")
+
+    async def select_guests(self, tap_count: int) -> None:
+        """Increase the guest count and save the selection."""
+
+        for _ in range(tap_count):
+            await self.increase_guest_button.click()
+
+        await self.save_guest_button.click()
+        await self.guest_container.wait_for(state="hidden")
+
+    async def get_guest_count(self) -> int:
+        """Extract the guest count from the guest input value."""
+
+        guest_value = await self.guest_input.input_value()
+
+        return int(guest_value.split()[0])
