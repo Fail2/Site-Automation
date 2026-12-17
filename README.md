@@ -103,13 +103,13 @@ The expected output includes `postgresql`.
 
 ## Run the Automation
 
-Execute the assignment's required Django management command through uv:
+With PostgreSQL running and Chromium installed, run the suite from a graphical desktop session (the browser opens in headed mode):
 
 ```bash
-uv run python manage.py home_page --test_name example_test.py
+uv run python manage.py home_page --test_name site_test.py
 ```
 
-The underlying command required by the assignment is `python manage.py home_page --test_name example_test.py`. The uv prefix provides the project environment, and `UV_ENV_FILE` tells uv to load the database configuration.
+The command currently accepts only `site_test.py`. The SRS example uses `example_test.py`, which this version does not accept. If you have not exported `UV_ENV_FILE=.env`, use `uv run --env-file .env python manage.py home_page --test_name site_test.py`.
 
 The management command runs the named asynchronous automation suite. Playwright opens the target website, performs the implemented checks and records each executed assertion in PostgreSQL. A Django development server is not required for the automation command.
 
@@ -152,7 +152,7 @@ Exports are generated on demand by the administrator, not automatically by the a
 
 ```text
 Django management command (home_page)
-    └── Async automation suite (example_test.py)
+    └── Async automation suite (site_test.py)
         ├── Playwright browser session
         │   └── Page objects → Simply Travel Guide
         └── Validator → Result service → Django async ORM
@@ -164,14 +164,14 @@ Django management command (home_page)
                                       Django Admin → CSV / XLSX
 ```
 
-The following summarizes the project organization. Paths are based on the documented structure; future property-details modules are omitted.
+The files involved in a run are organized as follows:
 
 ```text
 site-automation/
 ├── manage.py
 ├── pyproject.toml
 ├── uv.lock
-├── compose.yaml
+├── compose.yml
 ├── .env.example
 ├── config/                         # Django settings and URLs
 └── automation/
@@ -181,10 +181,11 @@ site-automation/
     ├── management/commands/
     │   └── home_page.py            # CLI entry point
     ├── tests/
-    │   └── example_test.py         # Async automation suite
+    │   └── site_test.py            # Async automation suite
     ├── pages/
     │   ├── home_page.py            # Location, dates and guests
-    │   └── refine_page.py          # Refine-page data accessors
+    │   ├── refine_page.py          # Filters, property cards and slider images
+    │   └── property_details_page.py # Details title, rating and nightly price
     └── services/
         ├── browser.py              # Browser lifecycle and cleanup
         ├── validators.py           # Assertion and failure handling
@@ -206,9 +207,11 @@ The four required SRS fields are retained. ID and timestamp support record ident
 
 ### Assertion and Failure Handling
 
-The implemented foundation uses a reusable validator and async result service. The design records each executed check immediately through the Django async ORM rather than waiting for the entire run to finish.
+The validator awaits a PostgreSQL insert for each executed check. Its comment records the expected and observed values.
 
-Dependent checks are fail-fast: a failed prerequisite is recorded before the affected flow stops. Independent checks use soft assertions so other valid checks can continue. Any recorded failure makes the overall suite unsuccessful. Browser cleanup is centralized in the async context manager. These runtime contracts still require controlled failure and persistence verification.
+A failed prerequisite (such as a date mismatch or fewer than three property tiles) stops the run with a non-zero exit status. A database write error also stops the run. Independent failures, such as an image returning a non-200 status, a missing ALT, or a price mismatch, are recorded without stopping the remaining checks.
+
+A successful command exit means the run completed, **not** that every assertion passed. In Django Admin, filter Test results by failed status and inspect the comments. A `Well Done` row does not override individual failures.
 
 ## Stop the Local Environment
 
