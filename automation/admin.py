@@ -75,13 +75,9 @@ class TestResultAdmin(admin.ModelAdmin):
     ) -> HttpResponse:
         """Export selected test results as a CSV file."""
 
-        response = HttpResponse(
-            content_type="text/csv; charset=utf-8"
-        )
+        response = HttpResponse(content_type="text/csv; charset=utf-8")
 
-        response["Content-Disposition"] = (
-            'attachment; filename="test_results.csv"'
-        )
+        response["Content-Disposition"] = 'attachment; filename="test_results.csv"'
 
         response.write("\ufeff")
 
@@ -136,14 +132,11 @@ class TestResultAdmin(admin.ModelAdmin):
 
         response = HttpResponse(
             content_type=(
-                "application/vnd.openxmlformats-officedocument"
-                ".spreadsheetml.sheet"
+                "application/vnd.openxmlformats-officedocument" ".spreadsheetml.sheet"
             )
         )
 
-        response["Content-Disposition"] = (
-            'attachment; filename="test_results.xlsx"'
-        )
+        response["Content-Disposition"] = 'attachment; filename="test_results.xlsx"'
 
         workbook.save(response)
 
