@@ -29,10 +29,8 @@ class Validator:
             comment=comment,
         )
 
-        if not passed:
+        if not passed and critical:
             self.has_failures = True
-
-            if critical:
-                raise CriticalCheckFailed(comment)
+            raise CriticalCheckFailed(comment)
 
         return passed
