@@ -1,4 +1,3 @@
-
 import re
 from datetime import date, datetime
 
@@ -53,7 +52,7 @@ class HomePage:
     async def search_location(self, keyword: str) -> None:
         await self.page.wait_for_timeout(1000)
         await self.location_input.click()
-        await self.location_input.fill(keyword)
+        await self.location_input.press_sequentially(keyword, delay=100)
 
     async def get_location_suggestions(self) -> list[Locator]:
         try:
@@ -78,7 +77,6 @@ class HomePage:
         await self.date_input.click()
         await self.datepicker.wait_for(state="visible")
 
-
     async def get_available_dates(self) -> list[Locator]:
         """Return all visible and selectable calendar dates."""
 
@@ -88,7 +86,6 @@ class HomePage:
             return []
 
         return await self.available_dates.all()
-
 
     async def get_date_value(self, element: Locator) -> date:
         """Extract the full date from a calendar element's aria-label."""
@@ -102,7 +99,6 @@ class HomePage:
 
         return datetime.strptime(match.group(), "%b %d, %Y").date()
 
-
     async def select_dates(
         self,
         check_in_element: Locator,
@@ -110,9 +106,7 @@ class HomePage:
     ) -> None:
         """Select the range, briefly displaying check-in before choosing check-out."""
 
-        last_displayed_date = await self.get_date_value(
-            self.visible_dates.last
-        )
+        last_displayed_date = await self.get_date_value(self.visible_dates.last)
 
         await check_in_element.click()
         await self.page.wait_for_timeout(1000)
@@ -126,13 +120,11 @@ class HomePage:
             exact=True,
         ).click()
 
-
     async def confirm_dates(self) -> None:
         """Confirm the selected date range."""
 
         await self.confirm_date_button.click()
         await self.datepicker.wait_for(state="hidden")
-
 
     async def get_selected_dates(self) -> tuple[str, str]:
         """Extract confirmed check-in and check-out from the date input."""
