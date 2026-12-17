@@ -9,7 +9,7 @@ from django.core.management.base import (
 from django.db import DatabaseError
 
 TEST_MODULES = {
-    "example_test.py": "automation.tests.example_test",
+    "site_test.py": "automation.tests.site_test",
 }
 
 
